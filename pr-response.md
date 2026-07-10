@@ -2,18 +2,19 @@
 
 ## AI Usage
 <!-- Fill in at the end — how you used AI tools during this project -->
+I used AI to correct any wrongdoings I had while conducting this project. I would ask it hints on what needs to be resolved and what lines of code I should look at. In addition to this, I also used AI on how to resolve UUID conflicts as I have never seen such a thing before. All in all I used Claude Code to assist me better myself in applying AI as a software engineer.
 
 ## Comment 1 — Rename
-**What I did:**: Rename save_to_watchlist to add_to_watchlist in both services/watchlist_service.py and routes/watchlist.py
-**How I verified:** python -m pytest tests/ -v: All 4 test cases passed
+**What I did:** Renamed `save_to_watchlist` to `add_to_watchlist` in `services/watchlist_service.py` and updated the import and call site in `routes/watchlist/watchlist.py`. Used Ctrl+Shift+F to search the whole project for `save_to_watchlist` and confirmed those were the only two occurrences.
+**How I verified:** Ran `python -m pytest tests/ -v` — all 4 tests passed after the rename.
 
 ## Comment 2 — Deduplication
-**What I did:** Implement AlreadyInWatchlistError to add_to_watchlist from importing services/collection_service.py
-**How I verified:** python -m pytest tests/ -v: All 4 test cases passed
+**What I did:** Added a duplicate check to `add_to_watchlist()` following the same pattern as `add_to_collection()` — query for an existing `WatchlistEntry` with the same `user_id` and `film_id`, and raise a custom exception if one is found. Defined `AlreadyInWatchlistError` in `watchlist_service.py` rather than reusing `AlreadyInCollectionError`, so each service owns its own exceptions.
+**How I verified:** Ran `python -m pytest tests/ -v` — all 4 tests passed.
 
 ## Comment 3 — Missing test
-**What I did:** Write equivalent of add_to_watchlist onto tests/test_watchlist.py; Make conftest.py to import fixtures and delete fixtures from original source
-**How I verified:**python -m pytest tests/ -v: All 5 test cases passed
+**What I did:** Created `tests/test_watchlist.py` modeled on `test_add_to_collection_nonexistent_film_raises` in `test_collection.py`. The test passes a fake UUID as `film_id` and asserts that `FilmNotFoundError` is raised. The `app` and `sample_user` fixtures weren't accessible from the new file because they were defined inside `test_collection.py` — pytest can only share fixtures across files via `conftest.py`. Moved the fixtures there and removed them from `test_collection.py`.
+**How I verified:** Ran `python -m pytest tests/ -v` — all 5 tests passed.
 
 ## Comment 4 — Default visibility
 **My position:**Private by default
@@ -32,8 +33,36 @@ Switch to date-added, descending.
 
 ## Comment 6 — Rebase
 **What conflicted:**
+Two conflicts came up during the rebase. First, a `.gitignore` conflict because both the feature branch and main had added one independently. Second, the UUID refactor on main had removed `WatchlistEntry` from `models.py` entirely — the model needed to be rewritten to use `db.String(36)` UUID foreign keys instead of integers, matching the pattern `CollectionEntry` uses after the refactor.
+
 **How I resolved it:**
+Resolved the `.gitignore` conflict by manually merging both versions and removing the conflict markers. Restored `WatchlistEntry` to `models.py` with UUID-compatible column types, added the missing relationships to `User` and `Film`, and updated `watchlist_service.py` to match. Because the duplicate commit history had become tangled during the rebase attempts, I created a clean branch (`feature/watchlist-clean`) from `origin/main` and committed each logical change separately from scratch.
+
 **How I verified no conflict remains:**
+Ran `python -m pytest tests/ -v` after the rebase — 5 passed. Confirmed with `git log --oneline` that the branch has no merge commits and sits cleanly on top of main.
 
 ## PR Description
 <!-- Written at the end — feature overview, design decisions, manual testing steps -->
+Watchlist Feature
+Adds a watchlist so users can save films they want to watch, separate from their collection of films they've already seen.
+What's included:
+
+WatchlistEntry model with UUID foreign keys matching the post-refactor schema
+add_to_watchlist(user_id, film_id) service function with film existence check and deduplication
+GET /watchlist/<user_id> and POST /watchlist/<user_id>/add endpoints
+Test for nonexistent film_id raising FilmNotFoundError
+
+Design decisions:
+Watchlists default to public=False. Users adding films to a personal "want to watch" list aren't thinking about visibility — defaulting to public would be a surprise. They can opt into sharing explicitly.
+Sort order is date-added descending. A watchlist is a queue, not an index. Showing the most recently added films first keeps it actionable. Alphabetical makes sense for a collection where you're scanning for a title you know is there; it doesn't help you decide what to watch next.
+Manual testing:
+bash# Add a film to a watchlist
+curl -X POST http://127.0.0.1:5000/watchlist/<user_id>/add \
+  -H "Content-Type: application/json" \
+  -d '{"film_id": "<film_uuid>"}'
+
+# View the watchlist
+curl http://127.0.0.1:5000/watchlist/<user_id>
+
+# Run the test suite
+python -m pytest tests/ -v
